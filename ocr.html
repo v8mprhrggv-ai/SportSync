@@ -1,0 +1,13 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0/; worker-src blob:; connect-src https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0/ https://cdn.jsdelivr.net/npm/@tesseract.js-data/deu@1.0.0/ https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/; img-src blob: data:; base-uri 'none'; form-action 'none'; object-src 'none'"><title>SportSync OCR</title></head><body><script>
+'use strict';
+// This page runs in an opaque-origin sandbox. No access to SportSync's vault or storage.
+let active=false;
+function loadLibrary(){return new Promise((res,rej)=>{if(globalThis.Tesseract)return res();let s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';s.crossOrigin='anonymous';s.referrerPolicy='no-referrer';s.onload=()=>res();s.onerror=()=>rej(Error('OCR-Bibliothek konnte nicht geladen werden'));document.head.append(s)})}
+window.addEventListener('message',async e=>{if(e.source!==parent||active||!e.data||e.data.type!=='sportsync-scan'||!(e.data.buffer instanceof ArrayBuffer)||typeof e.data.token!=='string')return;active=true;let token=e.data.token,worker;const send=(type,data)=>parent.postMessage({type,token,...data},e.origin==='null'?'*':e.origin);try{
+ send('progress',{status:'Texterkennung wird geladen …'});await loadLibrary();
+ worker=await Tesseract.createWorker(['deu','eng'],1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',cacheMethod:'none',workerBlobURL:true,logger:m=>send('progress',{status:m.status==='recognizing text'?'Foto wird gelesen … '+Math.round((m.progress||0)*100)+' %':'OCR-Modul wird vorbereitet …'}),errorHandler:err=>send('error',{message:String(err)})});
+ await worker.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'});
+ const r=await worker.recognize(new Blob([e.data.buffer],{type:'image/png'}),{},{blocks:true,text:true});let words=[];for(let b of r.data.blocks||[])for(let p of b.paragraphs||[])for(let l of p.lines||[])for(let w of l.words||[])if(w.bbox)words.push({text:w.text,confidence:w.confidence,...w.bbox});send('result',{text:r.data.text||'',words});
+ }catch(err){send('error',{message:String(err.message||err)})}finally{if(worker)try{await worker.terminate()}catch{}active=false}});
+parent.postMessage({type:'sportsync-ocr-ready'},'*');
+</script></body></html>
